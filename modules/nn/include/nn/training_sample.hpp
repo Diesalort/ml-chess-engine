@@ -4,6 +4,9 @@
 
 struct TrainingSample
 {
+    static constexpr int16_t NO_EVAL = -32768;
+    static constexpr int16_t MATE_SCORE = 30000;
+
     /**
      * 0...5: Side to move's pieces (P, N, B, R, Q, K)
      * 6...11: Opponent's pieces (p, n, b, r, q, k)
