@@ -21,10 +21,11 @@
  * Code extracted from: https://github.com/LauraWangQiu/AlphaDeepChess
  * 
  * MODIFIED BY: Diego Salort
- * DATE: 2026-10-12
+ * DATE: 2026-12-15
  * 
  * - Updated include paths for the new modular structure (e.g. "piece.hpp" -> "chess/piece.hpp").
- * 
+ * - Fixed self-comparison bug in GameState::operator== (compared attacks_bb and piece_counter against gs).
+ * - Relaxed fifty-move rule counter assertion from <= 100 to <= 150 plies to support FIDE 75-move rule in PGN datasets.
  */
 
 static constexpr uint64_t SHIFT_ATTACKS_UPDATED = 50ULL;
@@ -226,7 +227,7 @@ public:
      * 
      * Set the moves that have passed since the last pawn move or capture.
      * 
-     * @note counter must be <=100, otherwise state will be corrupted.
+     * @note counter must be <=150, otherwise state will be corrupted.
      * 
      * @param[in] counter Fifty-move rule counter.
      */
@@ -533,8 +534,8 @@ public:
      */
     constexpr bool operator==(const GameState& gs) const
     {
-        return state_register == gs.state_register && zobrist_key == gs.zobrist_key && attacks_bb == attacks_bb &&
-            piece_counter == piece_counter;
+        return state_register == gs.state_register && zobrist_key == gs.zobrist_key && attacks_bb == gs.attacks_bb &&
+            piece_counter == gs.piece_counter;
     }
 
     /**
@@ -759,13 +760,13 @@ constexpr inline int GameState::num_pieces() const { return (state_register & MA
  * 
  * Set the moves that have passed since the last pawn move or capture.
  * 
- * @note counter must be <=100, otherwise state will be corrupted.
+ * @note counter must be <=150, otherwise state will be corrupted.
  * 
  * @param[in] counter Fifty-move rule counter.
  */
 constexpr inline void GameState::set_fifty_move_rule_counter(uint8_t counter)
 {
-    assert(counter <= 100);
+    assert(counter <= 150);
     state_register &= ~MASK_FIFTY_MOVE_RULE;
     state_register |= static_cast<uint64_t>(counter) << SHIFT_FIFTY_MOVE_RULE;
 }
