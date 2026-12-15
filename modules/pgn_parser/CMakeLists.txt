@@ -1,5 +1,6 @@
 add_library(pgn_parser STATIC
    src/san_parser.cpp
+   src/pgn_parser.cpp
 )
 
 target_include_directories(pgn_parser PUBLIC
