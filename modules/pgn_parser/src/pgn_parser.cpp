@@ -186,8 +186,9 @@ private:
 class PgnChunkParser
 {
 public:
-    PgnChunkParser(std::string_view data, std::size_t min_elo, bool require_eval)
-        : ptr_(data.data()), end_(data.data() + data.size()), min_elo_(min_elo), require_eval_(require_eval)
+    PgnChunkParser(std::string_view data, std::size_t min_elo, bool require_eval, std::size_t plies_to_skip)
+        : ptr_(data.data()), end_(data.data() + data.size()), min_elo_(min_elo), require_eval_(require_eval),
+          plies_to_skip_(plies_to_skip)
     { }
 
     void parse_all(std::vector<TrainingSample>& samples)
@@ -249,6 +250,7 @@ private:
     const char* end_;
     const std::size_t min_elo_;
     const bool require_eval_;
+    const std::size_t plies_to_skip_;
 
     inline void skip_spaces() { ::skip_spaces(ptr_, end_); }
     inline void skip_comment() { ::skip_comment(ptr_, end_); }
@@ -467,8 +469,8 @@ private:
             Move move = SanParser::san_to_move(board, san_move);
             if (!move.is_valid()) return false;
 
-            const bool keep_sample = require_eval_ ? (stm_eval_cp != TrainingSample::NO_EVAL)
-                                                   : (num_plies >= PgnParser::DEFAULT_PLIES_TO_SKIP_NO_EVAL);
+            const bool keep_sample =
+                require_eval_ ? (stm_eval_cp != TrainingSample::NO_EVAL) : (num_plies >= plies_to_skip_);
 
             // Encode the board before making the move
             if (keep_sample) {
@@ -491,7 +493,8 @@ private:
  */
 std::size_t PgnParser::parse_file_to_shards(const std::string& pgn_path, const std::string& output_dir,
                                             const std::string& data_src, const std::size_t max_samples_per_shard,
-                                            const std::size_t min_elo, const bool require_eval)
+                                            const std::size_t min_elo, const bool require_eval,
+                                            const std::size_t plies_to_skip)
 {
 
     if (max_samples_per_shard == 0) return 0;
@@ -528,7 +531,7 @@ std::size_t PgnParser::parse_file_to_shards(const std::string& pgn_path, const s
             }
         }
 
-        PgnChunkParser parser(std::string_view(buffer.data(), valid_len), min_elo, require_eval);
+        PgnChunkParser parser(std::string_view(buffer.data(), valid_len), min_elo, require_eval, plies_to_skip);
         samples.clear();
 
         parser.parse_all(samples);
@@ -558,10 +561,10 @@ std::size_t PgnParser::parse_file_to_shards(const std::string& pgn_path, const s
  * Returns true if at least one valid sample was extracted.
  */
 bool PgnParser::parse_game_string(std::string_view pgn_text, std::vector<TrainingSample>& out_samples,
-                                  const std::size_t min_elo, const bool require_eval)
+                                  const std::size_t min_elo, const bool require_eval, const std::size_t plies_to_skip)
 {
     out_samples.clear();
-    PgnChunkParser parser(pgn_text, min_elo, require_eval);
+    PgnChunkParser parser(pgn_text, min_elo, require_eval, plies_to_skip);
     parser.parse_all(out_samples);
     return !out_samples.empty();
 }

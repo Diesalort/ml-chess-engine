@@ -326,7 +326,7 @@ static void pgn_parser_constraints_and_rollback_test()
     PgnParser::parse_game_string(no_eval_game, samples, 2400, false);
     // 11 plies total - 8 skipped = 3 samples (5. O-O Be7 6. Re1)
     const std::size_t expected_samples =
-        (PgnParser::DEFAULT_PLIES_TO_SKIP_NO_EVAL <= 11) ? (11 - PgnParser::DEFAULT_PLIES_TO_SKIP_NO_EVAL) : 0;
+        (PgnParser::DEFAULT_PLIES_TO_SKIP_IF_NO_EVAL <= 11) ? (11 - PgnParser::DEFAULT_PLIES_TO_SKIP_IF_NO_EVAL) : 0;
 
     if (samples.size() != expected_samples) {
         PRINT_TEST_FAILED(test_name,
