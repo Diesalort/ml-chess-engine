@@ -28,7 +28,7 @@ public:
      * Returns the number of shards
      */
     static std::size_t parse_file_to_shards(const std::string& pgn_path, const std::string& output_dir,
-                                            const std::string& data_src = "ccrl",
+                                            const std::string& data_src = "data",
                                             std::size_t max_samples_per_shard = DEFAULT_MAX_SAMPLES_PER_SHARD,
                                             std::size_t min_elo = DEFAULT_MIN_ELO, bool require_eval = true,
                                             std::size_t plies_to_skip = DEFAULT_PLIES_TO_SKIP_IF_NO_EVAL);
