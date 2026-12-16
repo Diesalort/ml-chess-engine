@@ -1,16 +1,21 @@
 #include "pgn_parser/pgn_parser.hpp"
 #include "nn/move_to_idx.hpp"
+#include "nn/encoder.hpp"
 #include "test_utils.hpp"
 #include <string>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <vector>
 
 
 static void pgn_parser_eval_comment_test();
 static void pgn_parser_game_string_test();
 static void pgn_parser_constraints_and_rollback_test();
 static void pgn_parser_shards_test();
+static void assert_sample_matches(const TrainingSample& actual, const std::string& expected_fen, Move expected_move,
+                                  int8_t white_result, int16_t expected_eval, const std::string& test_name,
+                                  const std::string& shard_sample);
 
 void pgn_parser_test()
 {
@@ -338,6 +343,17 @@ static void pgn_parser_constraints_and_rollback_test()
               samples[1].game_result != -1 || samples[1].stm_eval_cp != TrainingSample::NO_EVAL)) {
         PRINT_TEST_FAILED(test_name, "Samples from no_eval_game do not match expected values");
     }
+
+    // Custom plies_to_skip
+    PgnParser::parse_game_string(no_eval_game, samples, 2400, false, 0);
+    if (samples.size() != 11) {
+        PRINT_TEST_FAILED(test_name, "Expected 11 samples when plies_to_skip=0, got " + std::to_string(samples.size()));
+    }
+
+    PgnParser::parse_game_string(no_eval_game, samples, 2400, false, 11);
+    if (!samples.empty()) {
+        PRINT_TEST_FAILED(test_name, "Expected 0 samples when plies_to_skip=11, got " + std::to_string(samples.size()));
+    }
 }
 
 static void pgn_parser_shards_test()
@@ -400,17 +416,65 @@ static void pgn_parser_shards_test()
         return;
     }
 
-    // Check if we can get back the samples from shard1
+    // Check if we can get back the samples from shards
+    std::vector<TrainingSample> from_shard0(4);
+    {
+        std::ifstream in(shard0, std::ios::binary);
+        in.read(reinterpret_cast<char*>(from_shard0.data()), static_cast<std::streamsize>(4 * sizeof(TrainingSample)));
+    }
+
     std::vector<TrainingSample> from_shard1(2);
     {
         std::ifstream in(shard1, std::ios::binary);
         in.read(reinterpret_cast<char*>(from_shard1.data()), static_cast<std::streamsize>(2 * sizeof(TrainingSample)));
     }
 
-    // Check if the last saved sample is c4 {+0.05/21}
-    if (from_shard1[1].game_result != 0 || from_shard1[1].stm_eval_cp != 5) {
-        PRINT_TEST_FAILED(test_name, "Deserialized TrainingSample from shard 1 does not match expected values");
-    }
+    // First sample (from_shard0[0]): Starting position, white moves 1. e4 {+0.20/20}, game result 1-0
+    assert_sample_matches(from_shard0[0], "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                          Move(Square::E2, Square::E4), 1, 20, test_name, "shard0[0]");
+
+    // Second sample (from_shard0[1]): After 1. e4, black moves 1. e5 {-0.20/20}, game result 1-0
+    assert_sample_matches(from_shard0[1], "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+                          Move(Square::E7, Square::E5), 1, -20, test_name, "shard0[1]");
+
+    // Third sample (from_shard0[2]): After 1. e4 e5, white moves 2. Nf3 {+0.30/22}, game result 1-0
+    assert_sample_matches(from_shard0[2], "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+                          Move(Square::G1, Square::F3), 1, 30, test_name, "shard0[2]");
+
+    // Fourth sample (from_shard0[3]): Starting position, white moves 1. d4 {+0.15/20}, game result 1/2-1/2
+    assert_sample_matches(from_shard0[3], "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                          Move(Square::D2, Square::D4), 0, 15, test_name, "shard0[3]");
+
+    // Fifth sample (from_shard1[0]): After 1. d4, black moves 1. d5 {-0.10/20}, game result 1/2-1/2
+    assert_sample_matches(from_shard1[0], "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+                          Move(Square::D7, Square::D5), 0, -10, test_name, "shard1[0]");
+
+    // Sixth sample (from_shard1[1]): After 1. d4 d5, white moves 2. c4 {+0.05/21}, game result 1/2-1/2
+    assert_sample_matches(from_shard1[1], "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2",
+                          Move(Square::C2, Square::C4), 0, 5, test_name, "shard1[1]");
 
     std::filesystem::remove_all(temp_dir);
+}
+
+static void assert_sample_matches(const TrainingSample& actual, const std::string& expected_fen, Move expected_move,
+                                  int8_t white_result, int16_t expected_eval, const std::string& test_name,
+                                  const std::string& shard_sample)
+{
+
+    Board expected_board;
+    expected_board.load_fen(expected_fen);
+    const TrainingSample expected = Encoder::encode_board(expected_board, expected_move, white_result, expected_eval);
+
+    for (int i = 0; i < 12; i++) {
+        if (actual.bitboards[i] != expected.bitboards[i]) {
+            PRINT_TEST_FAILED(test_name, shard_sample + ": mismatch in bitboard[" + std::to_string(i) + "]");
+            return;
+        }
+    }
+
+    if (actual.castling != expected.castling || actual.en_passant_square != expected.en_passant_square ||
+        actual.rule50 != expected.rule50 || actual.game_result != expected.game_result ||
+        actual.best_move_idx != expected.best_move_idx || actual.stm_eval_cp != expected.stm_eval_cp) {
+        PRINT_TEST_FAILED(test_name, shard_sample + ": data mismatch");
+    }
 }
