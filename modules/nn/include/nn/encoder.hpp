@@ -3,6 +3,7 @@
 #include "chess/board.hpp"
 #include "nn/training_sample.hpp"
 #include "nn/move_to_idx.hpp"
+#include <algorithm>
 
 class Encoder
 {
@@ -12,7 +13,7 @@ public:
     /**
      * Encodes the board state into a TrainingSample structure.
      */
-    static inline TrainingSample encode_board(Board const& board, Move const& chosen_move, int16_t white_result,
+    static inline TrainingSample encode_board(Board const& board, Move const& chosen_move, int8_t white_result,
                                               int16_t stm_eval_cp)
     {
         assert(white_result >= -1 && white_result <= 1);
