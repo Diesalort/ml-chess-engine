@@ -1,3 +1,11 @@
+/**
+ * @file pgn_to_shards.cpp
+ * @brief CLI tool to transform a PGN file into binary shard files.
+ * 
+ * Parses command-line options and uses `PgnParser::parse_file_to_shards`
+ * to generate the binary training shards.
+ */
+
 #include "pgn_parser/pgn_parser.hpp"
 #include <chrono>
 #include <filesystem>
@@ -6,7 +14,6 @@
 #include <string_view>
 #include <exception>
 #include <charconv>
-
 
 void print_help(std::ostream& out, const char* dir_prog);
 bool parse_uint(std::string_view arg, std::size_t& out_num);
@@ -105,7 +112,7 @@ int main(int argc, char* argv[])
 void print_help(std::ostream& out, const char* dir_prog)
 {
 
-    out << "Use: " << dir_prog << " <pgn_path> <output_dir> [options]\n\n"
+    out << "Usage: " << dir_prog << " <pgn_path> <output_dir> [options]\n\n"
         << "Options:\n"
         << "   --help, -h                Show this help message and exit\n"
         << "   --prefix <string>         Data prefix (default: \"data\")\n"

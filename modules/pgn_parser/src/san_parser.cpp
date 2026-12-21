@@ -16,7 +16,7 @@ namespace
  * 
  * Checks whether a square is attacked by any piece of the given color.
  * 
- * @note Uses a reverse attack check from 'square'.
+ * @note Uses a reverse attack check from `square`.
  * 
  * @param[in] board Current chess board.
  * @param[in] square Square to check for attacks.
@@ -25,8 +25,8 @@ namespace
  * @param[in] captured_enemy_mask Bitboard mask of enemy pieces treated as captured and excluded from attackers.
  * 
  * @return bool
- * @retval True if the square is attacked by at least one piece of 'attacker_color'.
- * @retval False otherwise.
+ * @retval true if the square is attacked by at least one piece of `attacker_color`.
+ * @retval false otherwise.
  */
 inline bool is_square_attacked(const Board& board, Square square, ChessColor attacker_color, uint64_t all_pieces,
                                uint64_t captured_enemy_mask)
@@ -91,9 +91,9 @@ inline bool is_square_attacked(const Board& board, Square square, ChessColor att
  * and that the king's origin, pass and destination squares are not under attack.
  * 
  * @param[in] board Current chess board.
- * @param[in] kingside True for kingside castling ("O-O", "0-0"); false for queenside castling ("O-O-O", "0-0-0").
+ * @param[in] kingside `true` for kingside castling (`O-O`, `0-0`); `false` for queenside castling (`O-O-O`, `0-0-0`).
  * 
- * @return Corresponding castling Move if legal, or an invalid one otherwise.
+ * @return Corresponding castling `Move` if legal, or an invalid one otherwise.
  */
 Move parse_castling(const Board& board, bool kingside)
 {
@@ -142,8 +142,8 @@ Move parse_castling(const Board& board, bool kingside)
  * Converts a Standard Algebraic Notation (SAN) string (e.g. "Nf3", "Bxc1", "O-O") 
  * into the corresponding legal move on the current board.
  * 
- * @note Supports check, checkmate, and annotation symbols ('+', '#', '?', '!').
- * Accepts both the letter 'O' ("O-O", "O-O-O") and the digit '0' ("0-0", "0-0-0") for castling notation.
+ * @note Supports check, checkmate, and annotation symbols (`+`, `#`, `?`, `!`).
+ * Accepts both the letter `O` (`O-O`, `O-O-O`) and the digit `0` (`0-0`, `0-0-0`) for castling notation.
  * Returns an invalid Move if the side to move has no king on the board.
  * 
  * @param[in] board Current chess board.

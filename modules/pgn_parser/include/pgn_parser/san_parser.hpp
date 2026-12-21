@@ -30,8 +30,8 @@ public:
      * Converts a Standard Algebraic Notation (SAN) string (e.g. "Nf3", "Bxc1", "O-O") 
      * into the corresponding legal move on the current board.
      * 
-     * @note Supports check, checkmate, and annotation symbols ('+', '#', '?', '!').
-     * Accepts both the letter 'O' ("O-O", "O-O-O") and the digit '0' ("0-0", "0-0-0") for castling notation.
+     * @note Supports check, checkmate, and annotation symbols (`+`, `#`, `?`, `!`).
+     * Accepts both the letter `O` (`O-O`, `O-O-O`) and the digit `0` (`0-0`, `0-0-0`) for castling notation.
      * Returns an invalid Move if the side to move has no king on the board.
      * 
      * @param[in] board Current chess board.

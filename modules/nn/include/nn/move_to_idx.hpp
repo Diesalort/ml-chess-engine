@@ -1,17 +1,44 @@
 #pragma once
 
+/**
+ * @file move_to_idx.hpp
+ * @brief Move-to-index encoding services and implementation.
+ * 
+ * Declarations and implementation of constexpr lookup tables for mapping chess moves
+ * to indices in `[0..1857]` from the side-to-move perspective.
+ */
+
 #include "chess/move.hpp"
 #include <string_view>
 #include <cstdint>
 #include <cassert>
 
+/**
+ * @brief MoveToIdx
+ * 
+ * Utility class for mapping chess moves (`Move`, origin and destination square indices, or UCI move strings)
+ * into indices in `[0..1857]` from the side-to-move perspective.
+ * 
+ * @note Non-instantiable utility class (all methods are static).
+ */
 class MoveToIdx
 {
 public:
     MoveToIdx() = delete;
 
     /**
-     * Convert a Move object to its corresponding index [0, 1857].
+     * @brief move_to_idx
+     * 
+     * Converts a `Move` object to its corresponding index in `[0..1857]` from the side-to-move perspective.
+     * 
+     * @note Queen promotions share the same index as normal moves. Only knight, bishop and rook underpromotions
+     * use dedicated indices. When `black_to_move` is `true`, both origin and destination squares 
+     * are flipped vertically (`sq ^ 56`).
+     * 
+     * @param[in] move Valid chess move to encode.
+     * @param[in] black_to_move If `true`, flips both origin and destination squares vertically to the side-to-move perspective.
+     * 
+     * @return Index in `[0..1857]` of `move`, or `-1` if `move` is invalid (it is not in the lookup tables).
      */
     static inline int move_to_idx(Move move, bool black_to_move)
     {
@@ -31,19 +58,28 @@ public:
     }
 
     /**
-     * Convert a move to its corresponding index [0, 1857].
-     * The move is given by it's 'sq_from' and 'sq_to' int position.
-     * 'promotion_type' can be:
-     *    - 0: Queen or nothing
-     *    - 1: Knight
-     *    - 2: Bishop
-     *    - 3: Rook
+     * @brief move_to_idx
      * 
-     * If 'black_to_move' is true, the vertical mirror (sq ^ 56) is applied to 
-     * both from and to squares. 
-     * The Vertical mirror swaps the ranks so the board is viewed from White's side,
-     * leaving the files unchanged, so the position is always encoded from the side to move's
-     * perspective.
+     * Converts a move to its corresponding index in `[0..1857]` from the side-to-move perspective.
+     * The move is given by its `sq_from` and `sq_to` position indices and `promotion_type` (`uint8_t`).
+     * 
+     * @note Queen promotions share the same index as normal moves. Only knight, bishop and rook underpromotions
+     * use dedicated indices. If `black_to_move` is `true`, the vertical mirror (`sq ^ 56`) is applied to 
+     * both `sq_from` and `sq_to` squares. The vertical mirror swaps the ranks so the board is oriented bottom-to-top,
+     * leaving the files unchanged, so the move is always encoded from the side-to-move perspective.
+     * 
+     * @note `promotion_type` encoding:
+     *    - `0`: Queen promotion or no promotion.
+     *    - `1`: Knight underpromotion.
+     *    - `2`: Bishop underpromotion.
+     *    - `3`: Rook underpromotion.
+     * 
+     * @param[in] sq_from Origin square index in `[0..63]` (`a1 = 0`, `h8 = 63`).
+     * @param[in] sq_to Destination square index in `[0..63]` (must be different from `sq_from`).
+     * @param[in] promotion_type Promotion code in `[0..3]`.
+     * @param[in] black_to_move If `true`, flips both squares vertically to the side-to-move perspective.
+     * 
+     * @return Index in `[0..1857]` of the move, or `-1` if the move is invalid (it is not in the lookup tables).
      */
     static inline int move_to_idx(uint8_t sq_from, uint8_t sq_to, uint8_t promotion_type, bool black_to_move)
     {
@@ -60,19 +96,29 @@ public:
             return tables_.normal_move_to_idx[sq_from][sq_to];
         }
 
-        /**
-         * Check the move is in fact a promotion and it's valid:
-         *    - 'sq_from' is in file 6
-         *    - 'sq_to' is in file 7
-         *    - 'promotion_type' is in [1,3]
-         */
+        // Check that the move is in fact a valid promotion:
+        //    - 'sq_from' is in rank 6 (indexed from 0)
+        //    - 'sq_to' is in rank 7   (indexed from 0)
+        //    - 'promotion_type' is in [1..3]
         assert((sq_from / 8) == 6 && (sq_to / 8) == 7);
         return tables_.underpromotion_to_idx[sq_from % 8][sq_to % 8][promotion_type - 1];
     }
 
     /**
-     * Overload for UCI strings.
-     * Convert a UCI move (e.g. "g1f3") to its corresponding index [0, 1857].
+     * @brief uci_move_to_idx
+     * 
+     * Converts a UCI move string (e.g. `"g1f3"`) to its corresponding index in `[0..1857]`
+     * from the side-to-move perspective.
+     * 
+     * @note Expects lowercase coordinates and promotion piece (`q`, `n`, `b`, `r`).
+     * For UCI promotion strings, checks that origin and destination ranks match the expected 
+     * promotion ranks for `black_to_move`.
+     * 
+     * @param[in] uci_move Move in UCI notation.
+     * @param[in] black_to_move If `true`, validates promotion ranks for Black and encodes from Black's perspective (otherwise uses White's).
+     * 
+     * @return Index in `[0..1857]` of `uci_move`, or `-1` if `uci_move` is malformed, 
+     * invalid, or not in the lookup tables.
      */
     static inline int uci_move_to_idx(std::string_view uci_move, bool black_to_move)
     {
@@ -114,30 +160,56 @@ public:
     }
 
 private:
-    struct LookUpTables
+    /** 
+     * @brief LookupTables
+     * 
+     * Precomputed mapping tables of moves from the side-to-move perspective (canonicalized bottom-to-top) to indices in `[0..1857]`,
+     * or `-1` for invalid ones.
+     */
+    struct LookupTables
     {
-        // normal_move_to_idx[sq_from][sq_to] (look-up table), excluding underpromotions
+        /**
+         * @brief Lookup table for normal moves and queen promotions, excluding underpromotions (`normal_move_to_idx[sq_from][sq_to]`).
+         */
         int16_t normal_move_to_idx[64][64] {};
 
         /**
-         * underpromotion_to_idx[sq_in_file_6 % 8][sq_in_file_7 % 8][promotion_type]
-         * look-up table for underpromotions, where 'promotion_type' can be:
-         *    - 0: Knight
-         *    - 1: Bishop
-         *    - 2: Rook 
+         * @brief Lookup table for underpromotions (`underpromotion_to_idx[sq_in_rank_6 % 8][sq_in_rank_7 % 8][promotion_type]`).
+         * 
+         * 0-indexed file (`sq % 8`).
+         * `promotion_type` can be:
+         *    - `0`: Knight.
+         *    - `1`: Bishop.
+         *    - `2`: Rook.
          */
         int16_t underpromotion_to_idx[8][8][3] {};
     };
 
+    /**
+     * @brief abs
+     * 
+     * `constexpr` helper that returns the absolute value of `x`.
+     * 
+     * @param[in] x Integer.
+     * 
+     * @return Absolute value of `x`.
+     */
     static constexpr int abs(int x) { return x < 0 ? -x : x; }
 
     /**
-     * For initializing the tables, we map each of the possible
-     * movements from sq_from to sq_to to an index within the range [0, 1857].
+     * @brief init_tables
+     * 
+     * Builds the lookup tables at compile time, mapping every valid queen-type move (which includes bishop
+     * and rook moves), knight move and underpromotion to a unique index in `[0..1857]`.
+     * 
+     * @note Initially, all lookup tables are initialized to `-1`, so invalid moves
+     * will return that value when consulted.
+     * 
+     * @return Fully initialized `LookupTables` instance.
      */
-    static constexpr LookUpTables init_tables()
+    static constexpr LookupTables init_tables()
     {
-        LookUpTables tables {};
+        LookupTables tables {};
 
         int idx = 0;   // index of the movements
 
@@ -155,7 +227,6 @@ private:
             }
         }
 
-        // Queen-type moves (this includes rook and bishop moves)
         for (int from = 0; from < 64; from++) {
 
             int row_from = from / 8;
@@ -173,10 +244,10 @@ private:
                 // 0 if from and to share col; another value otherwise
                 int col_dist = col_to - col_from;
 
-                // Queen move type: Same row, same col or diagonally. It includes bishop's and rook's move
+                // Queen-type move: Same row, same col or diagonally. This includes bishop's and rook's moves
                 bool queen_move = !row_dist || !col_dist || abs(row_dist) == abs(col_dist);
 
-                // Knight move: "L-shaped"
+                // Knight-type move: "L-shaped"
                 bool knight_move =
                     (abs(row_dist) == 2 && abs(col_dist) == 1) || (abs(row_dist) == 1 && abs(col_dist) == 2);
 
@@ -200,7 +271,10 @@ private:
         return tables;
     }
 
-    static const LookUpTables tables_;
+    /**
+     * @brief Compile-time precomputed lookup tables.
+     */
+    static const LookupTables tables_;
 };
 
-inline constexpr MoveToIdx::LookUpTables MoveToIdx::tables_ = MoveToIdx::init_tables();
+inline constexpr MoveToIdx::LookupTables MoveToIdx::tables_ = MoveToIdx::init_tables();
