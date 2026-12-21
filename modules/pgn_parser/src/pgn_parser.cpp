@@ -1,8 +1,14 @@
+/**
+ * @file pgn_parser.cpp
+ * @brief PgnParser implementations.
+ * 
+ */
+
 #include "pgn_parser/pgn_parser.hpp"
 #include "pgn_parser/san_parser.hpp"
 #include "chess/board.hpp"
 #include "nn/encoder.hpp"
-#include <fstream>
+#include <cstdio>
 #include <filesystem>
 #include <iostream>
 #include <charconv>
@@ -15,14 +21,45 @@
 namespace
 {
 
-// Number of TrainingSamples stored in memory before flushing to disk to minimize syscalls
+/**
+ * @brief Number of TrainingSamples stored in memory before flushing to disk to minimize syscalls
+ */
 constexpr std::size_t WRITE_BATCH_SIZE = 65536;
-// ~8MB read buffer size
+
+/**
+ * @brief ~8MB read buffer size
+ */
 constexpr std::size_t CHUNK_SIZE = 8 * 1024 * 1024;
+
+/**
+ * @brief To verify that the result of a PGN game is known.
+ */
+constexpr int8_t UNKNOWN_RESULT = -2;
 
 inline bool is_space(const char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 
 inline bool is_digit(const char c) { return c >= '0' && c <= '9'; }
+
+/**
+ * @brief is_zero_castling
+ * 
+ * Checks if a token is zero-notation castling (`0-0`, `0-0-0`), ignoring extra symbols (`+`, `#`, `?`, `!`).
+ * 
+ * @param[in] token String to check for zero-notation castling.
+ * 
+ * @return bool
+ * @retval true if `token` is zero-notation castling.
+ * @retval false otherwise.
+ */
+inline bool is_zero_castling(std::string_view token)
+{
+    while (!token.empty() &&
+           (token.back() == '+' || token.back() == '#' || token.back() == '?' || token.back() == '!')) {
+        token.remove_suffix(1);
+    }
+
+    return token == "0-0" || token == "0-0-0";
+}
 
 inline void skip_spaces(const char*& ptr, const char* end)
 {
@@ -31,12 +68,29 @@ inline void skip_spaces(const char*& ptr, const char* end)
     }
 }
 
+/**
+ * @brief skip_comment
+ * 
+ * Advances `ptr` past the closing brace `}`, or to `end` if not found.
+ * 
+ * @param[in,out] ptr Pointer to the current position in the buffer, updated after `}` or `end` is reached.
+ * @param[in] end Pointer to the end of the buffer.
+ */
 void skip_comment(const char*& ptr, const char* end)
 {
     const void* right_brace = std::memchr(ptr, '}', static_cast<std::size_t>(end - ptr));
     ptr = right_brace ? static_cast<const char*>(right_brace) + 1 : end;
 }
 
+/**
+ * @brief skip_variation
+ * 
+ * Advances `ptr` until past a RAV variation, or to `end` if not found or malformed.
+ * Skips nested variations and ordinary comments with braces (`{...}`).
+ * 
+ * @param[in,out] ptr Pointer to the current position in the buffer, updated after the end of the variation or `end` is reached.
+ * @param[in] end Pointer to the end of the buffer.
+ */
 void skip_variation(const char*& ptr, const char* end)
 {
     int depth = 0;   // It may be nested
@@ -59,9 +113,23 @@ void skip_variation(const char*& ptr, const char* end)
     }
 }
 
+/**
+ * @brief ShardWriter
+ * 
+ * Contains a buffer that flushes to disk sequentially to shard binary files.
+ */
 class ShardWriter
 {
 public:
+    /**
+     * @brief ShardWriter
+     * 
+     * Constructor of ShardWriter class.
+     * 
+     * @param[in] output_dir Path where the shard will be located. Used in the final shard filename.
+     * @param[in] data_src Origin of the data. Used in the final shard filename.
+     * @param[in] max_samples_per_shard Maximum number of samples stored in each shard.
+     */
     ShardWriter(const std::string& output_dir, const std::string& data_src, std::size_t max_samples_per_shard)
         : output_dir_(output_dir), data_src_(data_src), max_samples_(max_samples_per_shard), current_shard_samples_(0),
           shard_idx_(0)
@@ -74,6 +142,11 @@ public:
         batch_.reserve(WRITE_BATCH_SIZE);
     }
 
+    /**
+     * @brief ~ShardWriter
+     * 
+     * Flushes the buffer to disk and closes the file descriptor.
+     */
     ~ShardWriter()
     {
         try {
@@ -86,7 +159,11 @@ public:
     }
 
     /**
-     * Adds a TrainingSample to batch_, and flushes it if WRITE_BATCH_SIZE is reached.
+     * @brief add_sample
+     * 
+     * Adds a TrainingSample to the internal buffer `batch_`, and flushes it if `WRITE_BATCH_SIZE` is reached.
+     * 
+     * @param[in] sample TrainingSample to add to the buffer.
      */
     void add_sample(const TrainingSample& sample)
     {
@@ -97,20 +174,41 @@ public:
     }
 
     /**
-     * Adds a vector of TrainingSamples to batch_, using 'add_sample()'.
+     * @brief add_samples
+     * 
+     * Adds a vector of TrainingSamples `samples` to the internal buffer `batch_`.
+     * 
+     * @param[in] samples Vector of TrainingSamples to add to the buffer. 
      */
     void add_samples(const std::vector<TrainingSample>& samples)
     {
-        for (const TrainingSample& s : samples) {
-            add_sample(s);
+        std::size_t offset = 0;
+
+        while (offset < samples.size()) {
+            const std::size_t to_copy = std::min(samples.size() - offset, WRITE_BATCH_SIZE - batch_.size());
+
+            const auto start = samples.data() + offset;
+            batch_.insert(batch_.end(), start, start + to_copy);
+            offset += to_copy;
+
+            if (batch_.size() >= WRITE_BATCH_SIZE) {
+                flush();
+            }
         }
     }
 
     /**
-     * Returns the number of shards written.
+     * @brief total_shards
+     * 
+     * @return Total number of shards written.
      */
     std::size_t total_shards() const { return shard_idx_; }
 
+    /**
+     * @brief close
+     * 
+     * Flushes the buffer to disk and closes the file descriptor.
+     */
     void close()
     {
         flush();
@@ -131,7 +229,9 @@ private:
     std::vector<TrainingSample> batch_;
 
     /**
-     * Closes the current shard and creates and opens a new one.
+     * @brief open_next_shard
+     * 
+     * Closes the current shard file (if it exists) and creates and opens a new one.
      */
     void open_next_shard()
     {
@@ -154,8 +254,10 @@ private:
     }
 
     /**
-     * Writes current TrainingSamples stored in vector batch_
-     * to the corresponding binary shard.
+     * @brief flush
+     * 
+     * Writes current TrainingSamples stored in vector `batch_` to the current binary shard,
+     * opening a new one if `max_samples_` is reached.
      */
     void flush()
     {
@@ -183,14 +285,38 @@ private:
     }
 };
 
+/**
+ * @brief PgnChunkParser
+ * 
+ * Parses PGN games from a chunk of PGN text for extracting TrainingSamples. 
+ */
 class PgnChunkParser
 {
 public:
+    /**
+     * @brief PgnChunkParser
+     * 
+     * Constructor of PgnChunkParser class.
+     * 
+     * @param[in] data PGN games for parsing.
+     * @param[in] min_elo Minimum elo that players of a game must have to consider it.
+     * @param[in] require_eval If `true`, only the moves with a valid evaluation comment are stored.
+     * @param[in] plies_to_skip Number of initial plies to skip if `require_eval` is `false` (otherwise it is ignored).
+     */
     PgnChunkParser(std::string_view data, std::size_t min_elo, bool require_eval, std::size_t plies_to_skip)
         : ptr_(data.data()), end_(data.data() + data.size()), min_elo_(min_elo), require_eval_(require_eval),
           plies_to_skip_(plies_to_skip)
     { }
 
+    /**
+     * @brief parse_all
+     * 
+     * Parses all valid games and stores their samples in `samples`.
+     * 
+     * @note Games that fail SAN parsing are skipped.
+     * 
+     * @param[in,out] samples Vector where extracted TrainingSamples are appended.
+     */
     void parse_all(std::vector<TrainingSample>& samples)
     {
         while (ptr_ < end_) {
@@ -204,7 +330,7 @@ public:
                 ptr_ = static_cast<const char*>(left_bracket);
             }
 
-            int8_t white_result = 0;
+            int8_t white_result = UNKNOWN_RESULT;
             std::string_view init_fen;
             std::size_t white_elo = 0;
             std::size_t black_elo = 0;
@@ -218,9 +344,10 @@ public:
                 skip_spaces();
             }
 
+            // '!valid_headers' indicates an unknown result or non-standard chess
+            // 'white_result == UNKNOWN_RESULT' skips games without a "Result" tag
             // Only use games where both players have, at least, min_elo
-            // !valid_headers indicates an unknown result or non-standard chess
-            if (!valid_headers || white_elo < min_elo_ || black_elo < min_elo_) {
+            if (!valid_headers || white_result == UNKNOWN_RESULT || white_elo < min_elo_ || black_elo < min_elo_) {
                 skip_to_next_game();
                 continue;
             }
@@ -257,7 +384,9 @@ private:
     inline void skip_variation() { ::skip_variation(ptr_, end_); }
 
     /**
-     * Skips until finding the beginning of the next game ('\n[')
+     * @brief skip_to_next_game
+     * 
+     * Advances `ptr_` until finding the beginning of the next game (`\n[`), or `end_` is reached.
      */
     void skip_to_next_game()
     {
@@ -278,6 +407,15 @@ private:
         }
     }
 
+    /**
+     * @brief read_comment
+     * 
+     * Reads the text inside a comment (`{...}`) and returns it without braces.
+     * 
+     * @note Assumes `*ptr_` is `{`.
+     * 
+     * @return The text of the comment without braces.
+     */
     inline std::string_view read_comment()
     {
         ++ptr_;   // Consume '{'
@@ -293,6 +431,20 @@ private:
         return comment;
     }
 
+    /**
+     * @brief parse_header
+     * 
+     * Parses a `[Key "Value"]` tag pair and updates the corresponding parameters.
+     * 
+     * @param[in,out] white_result Game result from White's side (1 for a win, 0 for a draw, -1 for a loss).
+     * @param[in,out] init_fen Starting FEN string if there is a "FEN" tag.
+     * @param[in,out] white_elo White's elo if there is a "WhiteElo" tag.
+     * @param[in,out] black_elo Black's elo if there is a "BlackElo" tag.
+     * 
+     * @return bool
+     * @retval true if the header is well-formed and, in the case of "Variant", it is standard chess.
+     * @retval false if it is malformed, the result is unknown or the variant is non-standard chess.
+     */
     bool parse_header(int8_t& white_result, std::string_view& init_fen, std::size_t& white_elo, std::size_t& black_elo)
     {
         ++ptr_;   // Consume opening '['
@@ -305,6 +457,8 @@ private:
         // Header key (e.g. "Event")
         std::string_view key(key_start, static_cast<std::size_t>(ptr_ - key_start));
 
+        if (key.empty()) return false;
+
         // Look for '"'
         skip_spaces();
         if (ptr_ >= end_ || *ptr_ != '"') return false;
@@ -314,19 +468,23 @@ private:
         const char* val_start = ptr_;
         while (ptr_ < end_) {
             const void* quote = std::memchr(ptr_, '"', static_cast<std::size_t>(end_ - ptr_));
-            if (quote == nullptr) return false;
+            if (quote == nullptr) {
+                ptr_ = end_;
+                return false;
+            }
             ptr_ = static_cast<const char*>(quote);
             if (*(ptr_ - 1) != '\\') break;   // Check if it is the final quote of the tag
             ++ptr_;
         }
+        if (ptr_ >= end_) return false;
 
         std::string_view val(val_start, static_cast<std::size_t>(ptr_ - val_start));
         ++ptr_;   // Consume closing '"'
 
         // Look for closing ']'
-        const void* close_bracket = std::memchr(ptr_, ']', static_cast<std::size_t>(end_ - ptr_));
-        if (close_bracket == nullptr) return false;
-        ptr_ = static_cast<const char*>(close_bracket) + 1;
+        skip_spaces();
+        if (ptr_ >= end_ || *ptr_ != ']') return false;
+        ++ptr_;   // Consume closing ']'
 
         // Evaluate critical headers
         if (key == "Result") {
@@ -359,6 +517,19 @@ private:
         return true;
     }
 
+    /**
+     * @brief parse_body
+     * 
+     * Parses the movetext section of one PGN game and appends encoded positions to `samples`.
+     * 
+     * @param[in,out] board Starting board position, updated as moves are parsed.
+     * @param[in] white_result Game result from White's side (1 for a win, 0 for a draw, -1 for a loss).
+     * @param[in,out] samples Vector where extracted TrainingSamples are appended.
+     * 
+     * @return bool
+     * @retval false if an invalid SAN move is encountered.
+     * @retval true otherwise.
+     */
     bool parse_body(Board& board, const int8_t white_result, std::vector<TrainingSample>& samples)
     {
         std::size_t num_plies = 0;   // Counter for the number of moves
@@ -402,45 +573,46 @@ private:
                 continue;
             }
 
+            // '.' dots
+            if (c == '.') {
+                ++ptr_;
+                continue;
+            }
+
             // '*' incomplete game
             if (c == '*') {
                 ++ptr_;
                 break;
             }
 
-            // Digits: It could be the move number (e.g. 1., 2., ...) or the game result (e.g. "1-0", "1/2-1/2", ...)
-            if (is_digit(c)) {
-                const char* token_start = ptr_;
-                while (ptr_ < end_ && !is_space(*ptr_) && *ptr_ != '{' && *ptr_ != '(' && *ptr_ != '.') {
-                    ++ptr_;
-                }
-                std::string_view token(token_start, static_cast<std::size_t>(ptr_ - token_start));
+            const char* token_start = ptr_;
+            while (ptr_ < end_ && !is_space(*ptr_) && *ptr_ != '{' && *ptr_ != ';' && *ptr_ != '(' && *ptr_ != '$' &&
+                   *ptr_ != '.') {
+                ++ptr_;
+            }
+            std::string_view token(token_start, static_cast<std::size_t>(ptr_ - token_start));
 
+            // Digits: It could be the move number (e.g. 1., 2., ...), the game result (e.g. "1-0", "1/2-1/2", ...),
+            // or zero-notation castling ("0-0", "0-0-0")
+            if (is_digit(c)) {
                 if (token == "1-0" || token == "0-1" || token == "1/2-1/2") {
                     break;   // End of game
                 }
 
-                while (ptr_ < end_ && *ptr_ == '.') {   // Consume '.'
-                    ++ptr_;
+                if (!is_zero_castling(token)) {
+                    while (ptr_ < end_ && *ptr_ == '.') {   // Consume '.'
+                        ++ptr_;
+                    }
+                    continue;
                 }
-                continue;
             }
 
-            // SAN move (e.g. e4, Nf6, Reb1...)
-            const char* san_start = ptr_;
-            while (ptr_ < end_) {
-                const char san_char = *ptr_;
-                if (is_space(san_char) || san_char == '{' || san_char == ';' || san_char == '(' || san_char == '$') {
-                    break;
-                }
-                ++ptr_;
-            }
-
-            std::string_view san_move(san_start, static_cast<std::size_t>(ptr_ - san_start));
-            if (san_move.empty()) {
+            if (token.empty()) {
                 ++ptr_;
                 continue;
             }
+
+            std::string_view san_move = token;
 
             // Look for possible evaluation comments
             skip_spaces();
@@ -489,7 +661,23 @@ private:
 }
 
 /**
- * Returns the number of shards written.
+ * @brief parse_file_to_shards
+ * 
+ * Parses a PGN file and writes all the resulting TrainingSamples into fragmented binary files (shards):
+ * `<output_dir>/<data_src>_000.bin`, `<output_dir>/<data_src>_001.bin`, etc.
+ * 
+ * @note Supports CCRL evaluation comments and the `[%eval` format. 
+ * `plies_to_skip` is ignored if `require_eval` is `true`.
+ * 
+ * @param[in] pgn_path Path where the PGN file is located.
+ * @param[in] output_dir Path where the shard will be located. Used in the final shard filename.
+ * @param[in] data_src Origin of the data. Used in the final shard filename. 
+ * @param[in] max_samples_per_shard Maximum number of samples stored in each shard. Default = `DEFAULT_MAX_SAMPLES_PER_SHARD`.
+ * @param[in] min_elo Minimum elo that players of a game must have to consider it. Default = `DEFAULT_MIN_ELO`.
+ * @param[in] require_eval If `true`, only the moves with a valid evaluation comment are stored. Default = `true`.
+ * @param[in] plies_to_skip Number of initial plies to skip if `require_eval` is `false` (otherwise it is ignored). Default = `DEFAULT_PLIES_TO_SKIP_IF_NO_EVAL`.
+ * 
+ * @return Number of shard files written (0 if `max_samples_per_shard` is 0, the file cannot be opened or is not found).
  */
 std::size_t PgnParser::parse_file_to_shards(const std::string& pgn_path, const std::string& output_dir,
                                             const std::string& data_src, const std::size_t max_samples_per_shard,
@@ -537,11 +725,10 @@ std::size_t PgnParser::parse_file_to_shards(const std::string& pgn_path, const s
         parser.parse_all(samples);
         writer.add_samples(samples);
 
-        /**
-         * This is the number of bytes from the end of total_bytes that belong
-         * to the latest game (next game), which will be moved to the start 
-         * of the buffer for the next iteration
-         */
+
+        // This is the number of bytes from the end of total_bytes that belong
+        // to the latest game (next game), which will be moved to the start
+        // of the buffer for the next iteration
         from_next_game = total_bytes - valid_len;
         if (from_next_game > 0) {
             // Move the last bytes of 'buffer' to the beginning, so they are considered
@@ -557,8 +744,21 @@ std::size_t PgnParser::parse_file_to_shards(const std::string& pgn_path, const s
 }
 
 /**
- * Parses PGN games from a string into out_samples (clearing it first).
- * Returns true if at least one valid sample was extracted.
+ * @brief parse_game_string
+ * 
+ * Parses one or more PGN games from a string and stores their encoded boards in `out_samples`.
+ * 
+ * @note Clears `out_samples` before parsing. `plies_to_skip` is ignored if `require_eval` is `true`.
+ * 
+ * @param[in] pgn_text PGN string with one or more games.
+ * @param[out] out_samples Output vector that will contain the encoded samples.
+ * @param[in] min_elo Minimum elo that players of a game must have to consider it. Default = `DEFAULT_MIN_ELO`.
+ * @param[in] require_eval If `true`, only the moves with a valid evaluation comment are stored. Default = `true`.
+ * @param[in] plies_to_skip Number of initial plies to skip if `require_eval` is `false` (otherwise it is ignored). Default = `DEFAULT_PLIES_TO_SKIP_IF_NO_EVAL`.
+ * 
+ * @return bool
+ * @retval true if at least one valid sample was extracted.
+ * @retval false otherwise.
  */
 bool PgnParser::parse_game_string(std::string_view pgn_text, std::vector<TrainingSample>& out_samples,
                                   const std::size_t min_elo, const bool require_eval, const std::size_t plies_to_skip)
@@ -570,8 +770,18 @@ bool PgnParser::parse_game_string(std::string_view pgn_text, std::vector<Trainin
 }
 
 /**
- * Parses PGN comments (e.g. "{+0.76/26 14.20s}", "{-0.15/25 36.17s}", "{-5.56/19 12.33s white wins by adjudication}",
- * "(gxf5) [%eval #17,41] 8s" ...) and returns evaluation in centipawns.
+ * @brief parse_eval_comment
+ * 
+ * Parses a PGN evaluation comment and returns the signed evaluation in centipawns as written.
+ * 
+ * @note Expects `comment` without enclosing braces.
+ * Supports CCRL evaluation comments (e.g. `+1.40/26 14.25s`) and 
+ * the standard with `[%eval` (e.g. `(gxf5) [%eval #17,41] 8s`).
+ * Evaluations with book move indication or depth <= 1 return `TrainingSample::NO_EVAL`.
+ * 
+ * @param[in] comment Evaluation comment without enclosing braces.
+ * 
+ * @return Signed evaluation in centipawns, or `TrainingSample::NO_EVAL` if there is no valid evaluation.
  */
 int16_t PgnParser::parse_eval_comment(std::string_view comment)
 {
@@ -591,9 +801,15 @@ int16_t PgnParser::parse_eval_comment(std::string_view comment)
 
     // Evaluation could be in '[%eval]' format (e.g. "[%eval #17,41]")
     bool has_eval_tag = false;
-    if (end - ptr >= 6 && std::memcmp(ptr, "[%eval", 6) == 0) {
-        ptr += 6;
-        has_eval_tag = true;
+    std::string_view rest(ptr, static_cast<std::size_t>(end - ptr));
+    std::size_t pos = 0;
+    while ((pos = rest.find("[%eval")) != std::string_view::npos) {
+        rest.remove_prefix(pos + 6);
+        if (!rest.empty() && is_space(rest.front())) {
+            ptr = rest.data() + 1;
+            has_eval_tag = true;
+            break;
+        }
     }
 
     // Consume spaces ' '
@@ -670,13 +886,12 @@ int16_t PgnParser::parse_eval_comment(std::string_view comment)
         ++ptr;
     }
 
-    /**
-     * In CCRL, the evaluation is followed by '/' with the depth of search (e.g. "/24").
-     * If there is no '/', it is probably not an evaluation, just a normal comment.
-     * If has_eval_tag, depth is followed by ',' (e.g. ",24")
-     */
+    // In CCRL, the evaluation is followed by '/' with the depth of search (e.g. "/24").
+    // If there is no '/', it is probably not an evaluation, just a normal comment.
+    // If has_eval_tag, depth is followed by ',' (e.g. ",24")
     if (ptr < end && (*ptr == '/' || *ptr == ',')) {
         ++ptr;   // Consume '/' or ','
+        skip_spaces(ptr, end);
 
         // If depth <= 1, it's a book move or an unevaluated move
         int depth = 0;
