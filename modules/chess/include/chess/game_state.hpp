@@ -21,11 +21,12 @@
  * Code extracted from: https://github.com/LauraWangQiu/AlphaDeepChess
  * 
  * MODIFIED BY: Diego Salort
- * DATE: 2026-12-15
+ * DATE: 2026-12-21
  * 
  * - Updated include paths for the new modular structure (e.g. "piece.hpp" -> "chess/piece.hpp").
  * - Fixed self-comparison bug in GameState::operator== (compared attacks_bb and piece_counter against gs).
- * - Relaxed fifty-move rule counter assertion from <= 100 to <= 150 plies to support FIDE 75-move rule in PGN datasets.
+ * - Relaxed fifty-move rule counter assertion from <= 100 to <= 150 plies to support FIDE 75-move rule in PGN datasets,
+ *   and updated related comments.
  */
 
 static constexpr uint64_t SHIFT_ATTACKS_UPDATED = 50ULL;
@@ -61,7 +62,7 @@ static constexpr uint64_t MASK_MOVE_NUMBER = (0xfffffULL << SHIFT_MOVE_NUMBER);
  * @note game state is stored as a 64-bit number :
  * 50 : attacks_updated : 1 if updated, 0 if not
  * 43-49 : num_pieces : 0 to 64 pieces
- * 35-42 : fifty_move_rule_counter : if counter gets to 100 then game is a draw.
+ * 35-42 : fifty_move_rule_counter : counter = 100 is a claimable draw; counter = 150 is a mandatory 75-move draw.
  * 32-34 : last_captured_piece : PieceType::Empty if last move was not a capture.
  * 31 : side_to_move : 0 if white, 1 if black.
  * 30 : castle_king_white : 1 if available, 0 if not.
@@ -106,9 +107,9 @@ public:
      * @brief fifty_move_rule_counter (half move clock)
      * 
      * Counter for the fifty move rule, if 50 moves passed without 
-     * a pawn move or a capture then game is a draw.
+     * a pawn move or a capture then a draw can be claimed.
      * 
-     * @note if this counter gets to 100 the game is a draw.
+     * @note if this counter gets to 100 the game is a claimable draw; if it gets to 150 it is a mandatory draw.
      * 
      * @return 50 move rule counter.
      * 
@@ -225,7 +226,7 @@ public:
     /**
      * @brief set_fifty_move_rule_counter
      * 
-     * Set the moves that have passed since the last pawn move or capture.
+     * Set the half-moves (plies) that have passed since the last pawn move or capture.
      * 
      * @note counter must be <=150, otherwise state will be corrupted.
      * 
@@ -633,9 +634,9 @@ private:
  * @brief fifty_move_rule_counter (half move clock)
  * 
  * Counter for the fifty move rule, if 50 moves passed without 
- * a pawn move or a capture then game is a draw.
+ * a pawn move or a capture then a draw can be claimed.
  * 
- * @note if this counter gets to 100 the game is a draw.
+ * @note if this counter gets to 100 the game is a claimable draw; if it gets to 150 it is a mandatory draw.
  * 
  * @return 50 move rule counter.
  * 
@@ -758,7 +759,7 @@ constexpr inline int GameState::num_pieces() const { return (state_register & MA
 /**
  * @brief set_fifty_move_rule_counter
  * 
- * Set the moves that have passed since the last pawn move or capture.
+ * Set the half-moves (plies) that have passed since the last pawn move or capture.
  * 
  * @note counter must be <=150, otherwise state will be corrupted.
  * 
