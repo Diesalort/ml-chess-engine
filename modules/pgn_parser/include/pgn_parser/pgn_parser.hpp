@@ -30,7 +30,7 @@ public:
     /**
      * @brief Minimum elo that players of a game must have to consider it for training.
      */
-    static constexpr std::size_t DEFAULT_MIN_ELO = 3000;
+    static constexpr std::size_t DEFAULT_MIN_ELO = 0;
 
     /**
      * @brief Maximum number of samples stored in each shard.

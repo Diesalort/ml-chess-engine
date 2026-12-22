@@ -294,7 +294,7 @@ static void pgn_parser_constraints_and_rollback_test()
 
     PgnParser::parse_game_string(low_elo_game, samples, min_elo);
     if (!samples.empty()) {
-        PRINT_TEST_FAILED(test_name, "Low elo game (< 3000) should produce 0 samples");
+        PRINT_TEST_FAILED(test_name, "Low Elo game (< min_elo = 3000) should produce 0 samples");
     }
 
     // Game with a non-standard variant
@@ -426,6 +426,19 @@ static void pgn_parser_constraints_and_rollback_test()
     PgnParser::parse_game_string(malformed_then_valid_game, samples, 2400);
     if (samples.size() != 2 || samples[0].stm_eval_cp != 15 || samples[1].stm_eval_cp != -10) {
         PRINT_TEST_FAILED(test_name, "Malformed header game should be discarded before continuing with the next game");
+    }
+
+    const std::string unknown_elo_game = R"(
+[Event "Game"]
+[Result "1-0"]
+
+1. e4 {+0.20/20} e5 {-0.20/20} 1-0
+)";
+
+    PgnParser::parse_game_string(unknown_elo_game, samples, 0);
+    if (samples.size() != 2 || samples[0].stm_eval_cp != 20 || samples[1].stm_eval_cp != -20 ||
+        samples[0].game_result != 1 || samples[1].game_result != -1) {
+        PRINT_TEST_FAILED(test_name, "Game without Elo headers should be parsed when min_elo is 0");
     }
 }
 
