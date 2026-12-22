@@ -133,46 +133,46 @@ static void pgn_parser_game_string_test()
         std::vector<TrainingSample> samples;
         if (!PgnParser::parse_game_string(pgn, samples)) {
             PRINT_TEST_FAILED(test_name, "parse_game_string returned false on valid game");
-            return;
         }
-
-        // Book moves are ruled out. There must be 3 samples
-        if (samples.size() != 3) {
+        else if (samples.size() != 3) {   // Book moves are ruled out. There must be 3 samples
             PRINT_TEST_FAILED(test_name, "Expected 3 evaluated samples, got " + std::to_string(samples.size()));
-            return;
         }
+        else {
+            // First sample: "2. Nf3 $1 {+0.33/31 30s}":
+            //    - White's turn
+            //    - game_result = 1
+            //    - Move: Nf3
+            //    - stm_eval_cp = +33
+            const uint16_t expected_nf3 =
+                static_cast<uint16_t>(MoveToIdx::move_to_idx(Move(Square::G1, Square::F3), false));
+            if (samples[0].best_move_idx != expected_nf3 || samples[0].game_result != 1 ||
+                samples[0].stm_eval_cp != 33) {
+                PRINT_TEST_FAILED(test_name, "Failed to parse first sample '2. Nf3 $1 {+0.33/31 30s}'");
+            }
 
+            // Second sample: "(2. Nc3 Nf6) Nc6 {(Bb5) -0.25/28 15s}"
+            //    - Black's turn
+            //    - game_result = -1
+            //    - Move: Nc6
+            //    - stm_eval_cp = -25
+            const uint16_t expected_nc6 =
+                static_cast<uint16_t>(MoveToIdx::move_to_idx(Move(Square::B8, Square::C6), true));
+            if (samples[1].best_move_idx != expected_nc6 || samples[1].game_result != -1 ||
+                samples[1].stm_eval_cp != -25) {
+                PRINT_TEST_FAILED(test_name, "Failed to parse second sample '(2. Nc3 Nf6) Nc6 {(Bb5) -0.25/28 15s}'");
+            }
 
-        // First sample: "2. Nf3 $1 {+0.33/31 30s}":
-        //    - White's turn
-        //    - game_result = 1
-        //    - Move: Nf3
-        //    - stm_eval_cp = +33
-        const uint16_t expected_nf3 =
-            static_cast<uint16_t>(MoveToIdx::move_to_idx(Move(Square::G1, Square::F3), false));
-        if (samples[0].best_move_idx != expected_nf3 || samples[0].game_result != 1 || samples[0].stm_eval_cp != 33) {
-            PRINT_TEST_FAILED(test_name, "Failed to parse first sample '2. Nf3 $1 {+0.33/31 30s}'");
-        }
-
-        // Second sample: "(2. Nc3 Nf6) Nc6 {(Bb5) -0.25/28 15s}"
-        //    - Black's turn
-        //    - game_result = -1
-        //    - Move: Nc6
-        //    - stm_eval_cp = -25
-        const uint16_t expected_nc6 = static_cast<uint16_t>(MoveToIdx::move_to_idx(Move(Square::B8, Square::C6), true));
-        if (samples[1].best_move_idx != expected_nc6 || samples[1].game_result != -1 || samples[1].stm_eval_cp != -25) {
-            PRINT_TEST_FAILED(test_name, "Failed to parse second sample '(2. Nc3 Nf6) Nc6 {(Bb5) -0.25/28 15s}'");
-        }
-
-        // Third sample: "3. Bb5 {+0.45/29 20s} 1-0"
-        //    - White's turn
-        //    - game_result = 1
-        //    - Move: Bb5
-        //    - stm_eval_cp = +45
-        const uint16_t expected_bb5 =
-            static_cast<uint16_t>(MoveToIdx::move_to_idx(Move(Square::F1, Square::B5), false));
-        if (samples[2].best_move_idx != expected_bb5 || samples[2].game_result != 1 || samples[2].stm_eval_cp != 45) {
-            PRINT_TEST_FAILED(test_name, "Failed to parse third sample '3. Bb5 {+0.45/29 20s} 1-0'");
+            // Third sample: "3. Bb5 {+0.45/29 20s} 1-0"
+            //    - White's turn
+            //    - game_result = 1
+            //    - Move: Bb5
+            //    - stm_eval_cp = +45
+            const uint16_t expected_bb5 =
+                static_cast<uint16_t>(MoveToIdx::move_to_idx(Move(Square::F1, Square::B5), false));
+            if (samples[2].best_move_idx != expected_bb5 || samples[2].game_result != 1 ||
+                samples[2].stm_eval_cp != 45) {
+                PRINT_TEST_FAILED(test_name, "Failed to parse third sample '3. Bb5 {+0.45/29 20s} 1-0'");
+            }
         }
     }
 
@@ -193,33 +193,34 @@ static void pgn_parser_game_string_test()
         std::vector<TrainingSample> samples;
         if (!PgnParser::parse_game_string(fen_game, samples)) {
             PRINT_TEST_FAILED(test_name, "parse_game_string returned false on valid FEN game");
-            return;
         }
-
-        if (samples.size() != 2) {
+        else if (samples.size() != 2) {
             PRINT_TEST_FAILED(test_name, "Expected 2 samples from FEN game, got " + std::to_string(samples.size()));
-            return;
         }
+        else {
+            // First sample: "2... Nc6 {-0.25/28 15s}":
+            //    - Black's turn
+            //    - game_result = 1
+            //    - Move: Nc6
+            //    - stm_eval_cp = -25
+            const uint16_t expected_nc6 =
+                static_cast<uint16_t>(MoveToIdx::move_to_idx(Move(Square::B8, Square::C6), true));
+            if (samples[0].best_move_idx != expected_nc6 || samples[0].game_result != 1 ||
+                samples[0].stm_eval_cp != -25) {
+                PRINT_TEST_FAILED(test_name, "Failed to parse first sample '2... Nc6 {-0.25/28 15s}'");
+            }
 
-        // First sample: "2... Nc6 {-0.25/28 15s}":
-        //    - Black's turn
-        //    - game_result = 1
-        //    - Move: Nc6
-        //    - stm_eval_cp = -25
-        const uint16_t expected_nc6 = static_cast<uint16_t>(MoveToIdx::move_to_idx(Move(Square::B8, Square::C6), true));
-        if (samples[0].best_move_idx != expected_nc6 || samples[0].game_result != 1 || samples[0].stm_eval_cp != -25) {
-            PRINT_TEST_FAILED(test_name, "Failed to parse first sample '2... Nc6 {-0.25/28 15s}'");
-        }
-
-        // Second sample: "3. Bb5 {+0.45/29 20s}"
-        //    - White's turn
-        //    - game_result = -1
-        //    - Move: Bb5
-        //    - stm_eval_cp = +45
-        const uint16_t expected_bb5 =
-            static_cast<uint16_t>(MoveToIdx::move_to_idx(Move(Square::F1, Square::B5), false));
-        if (samples[1].best_move_idx != expected_bb5 || samples[1].game_result != -1 || samples[1].stm_eval_cp != 45) {
-            PRINT_TEST_FAILED(test_name, "Failed to parse second sample '3. Bb5 {+0.45/29 20s}'");
+            // Second sample: "3. Bb5 {+0.45/29 20s}"
+            //    - White's turn
+            //    - game_result = -1
+            //    - Move: Bb5
+            //    - stm_eval_cp = +45
+            const uint16_t expected_bb5 =
+                static_cast<uint16_t>(MoveToIdx::move_to_idx(Move(Square::F1, Square::B5), false));
+            if (samples[1].best_move_idx != expected_bb5 || samples[1].game_result != -1 ||
+                samples[1].stm_eval_cp != 45) {
+                PRINT_TEST_FAILED(test_name, "Failed to parse second sample '3. Bb5 {+0.45/29 20s}'");
+            }
         }
     }
 
@@ -252,18 +253,44 @@ static void pgn_parser_game_string_test()
         std::vector<TrainingSample> standard_samples;
         if (!PgnParser::parse_game_string(zero_castling, zero_samples) ||
             !PgnParser::parse_game_string(standard_castling, standard_samples)) {
-            PRINT_TEST_FAILED(test_name, "parse_game_string returned false on castling game.");
-            return;
+            PRINT_TEST_FAILED(test_name, "parse_game_string returned false on castling game");
         }
+        else if (zero_samples.size() != 2 || standard_samples.size() != 2 ||
+                 zero_samples[0].best_move_idx != standard_samples[0].best_move_idx ||
+                 zero_samples[1].best_move_idx != standard_samples[1].best_move_idx ||
+                 zero_samples[0].game_result != 1 || standard_samples[0].game_result != 1 ||
+                 zero_samples[1].game_result != -1 || standard_samples[1].game_result != -1 ||
+                 zero_samples[0].stm_eval_cp != 50 || standard_samples[0].stm_eval_cp != 50 ||
+                 zero_samples[1].stm_eval_cp != -20 || standard_samples[1].stm_eval_cp != -20) {
+            PRINT_TEST_FAILED(test_name, "Zero castling and standard castling returned unexpected results");
+        }
+    }
 
-        if (zero_samples.size() != 2 || standard_samples.size() != 2 ||
-            zero_samples[0].best_move_idx != standard_samples[0].best_move_idx ||
-            zero_samples[1].best_move_idx != standard_samples[1].best_move_idx || zero_samples[0].game_result != 1 ||
-            standard_samples[0].game_result != 1 || zero_samples[1].game_result != -1 ||
-            standard_samples[1].game_result != -1 || zero_samples[0].stm_eval_cp != 50 ||
-            standard_samples[0].stm_eval_cp != 50 || zero_samples[1].stm_eval_cp != -20 ||
-            standard_samples[1].stm_eval_cp != -20) {
-            PRINT_TEST_FAILED(test_name, "Zero castling and standard castling returned unexpected results.");
+    {
+        const std::string white_perspective_eval = R"(
+[Event "White Perspective Evaluation Game"]
+[Result "1-0"]
+
+1. e4 {[%eval +0.25]} e5 { [%eval 0.40] }
+2. Nf3 { [%eval #12]} Nc6 {  [%eval #-11]  }
+3. Bb5 a6 1-0
+)";
+
+        std::vector<TrainingSample> samples;
+        if (!PgnParser::parse_game_string(white_perspective_eval, samples, 0, false, 0, EvalPerspective::WHITE)) {
+            PRINT_TEST_FAILED(test_name, "No sample was extracted from white_perspective_eval valid game");
+        }
+        else if (samples.size() != 6) {
+            PRINT_TEST_FAILED(
+                test_name,
+                "expected 6 samples from white_perspective_eval game, got " + std::to_string(samples.size()));
+        }
+        else if (samples[0].stm_eval_cp != 25 || samples[1].stm_eval_cp != -40 ||
+                 samples[2].stm_eval_cp != TrainingSample::MATE_SCORE - 12 ||
+                 samples[3].stm_eval_cp != TrainingSample::MATE_SCORE - 11 ||
+                 samples[4].stm_eval_cp != TrainingSample::NO_EVAL ||
+                 samples[5].stm_eval_cp != TrainingSample::NO_EVAL) {
+            PRINT_TEST_FAILED(test_name, "Failed to convert White's perspective eval into stm");
         }
     }
 }

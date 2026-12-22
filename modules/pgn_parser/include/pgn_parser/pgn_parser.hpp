@@ -14,7 +14,38 @@
 #include <string>
 #include <cstdint>
 #include <cstddef>
+#include <ostream>
 
+/**
+ * @brief EvalPerspective
+ * 
+ * Perspective used in the evaluation comments of a PGN.
+ *    - `SIDE_TO_MOVE`: Side-to-move perspective. Positive means an advantage for the side-to-move (negative otherwise).
+ *    - `WHITE`: White's perspective. Positive always means an advantage for White (negative otherwise).
+ */
+enum class EvalPerspective
+{
+    SIDE_TO_MOVE,
+    WHITE
+};
+
+/**
+ * @brief EvalPerspective operator<<
+ * 
+ * Overloads the `<<` operator to print an `EvalPerspective` value.
+ * 
+ * @param[out] os The output stream.
+ * @param[in] eval_perspective The perspective to print.
+ */
+inline std::ostream& operator<<(std::ostream& os, EvalPerspective eval_perspective)
+{
+    switch (eval_perspective) {
+    case EvalPerspective::SIDE_TO_MOVE: os << "stm"; break;
+    case EvalPerspective::WHITE: os << "white"; break;
+    }
+
+    return os;
+}
 
 /**
  * @brief PgnParser
@@ -42,6 +73,11 @@ public:
      */
     static constexpr std::size_t DEFAULT_PLIES_TO_SKIP_IF_NO_EVAL = 8;
 
+    /**
+     * @brief Default perspective for PGN evaluation comments.
+     */
+    static constexpr EvalPerspective DEFAULT_EVAL_PERSPECTIVE = EvalPerspective::SIDE_TO_MOVE;
+
     PgnParser() = delete;
 
     /**
@@ -60,6 +96,7 @@ public:
      * @param[in] min_elo Minimum elo that players of a game must have to consider it. Default = `DEFAULT_MIN_ELO`.
      * @param[in] require_eval If `true`, only the moves with a valid evaluation comment are stored. Default = `true`.
      * @param[in] plies_to_skip Number of initial plies to skip if `require_eval` is `false` (otherwise it is ignored). Default = `DEFAULT_PLIES_TO_SKIP_IF_NO_EVAL`.
+     * @param[in] eval_perspective Perspective of the evaluation comments in the PGN. Default = `DEFAULT_EVAL_PERSPECTIVE`.
      * 
      * @return Number of shard files written (0 if `max_samples_per_shard` is 0, the file cannot be opened or is not found).
      */
@@ -67,7 +104,8 @@ public:
                                             const std::string& data_src = "data",
                                             std::size_t max_samples_per_shard = DEFAULT_MAX_SAMPLES_PER_SHARD,
                                             std::size_t min_elo = DEFAULT_MIN_ELO, bool require_eval = true,
-                                            std::size_t plies_to_skip = DEFAULT_PLIES_TO_SKIP_IF_NO_EVAL);
+                                            std::size_t plies_to_skip = DEFAULT_PLIES_TO_SKIP_IF_NO_EVAL,
+                                            EvalPerspective eval_perspective = DEFAULT_EVAL_PERSPECTIVE);
 
     /**
      * @brief parse_game_string
@@ -81,6 +119,7 @@ public:
      * @param[in] min_elo Minimum elo that players of a game must have to consider it. Default = `DEFAULT_MIN_ELO`.
      * @param[in] require_eval If `true`, only the moves with a valid evaluation comment are stored. Default = `true`.
      * @param[in] plies_to_skip Number of initial plies to skip if `require_eval` is `false` (otherwise it is ignored). Default = `DEFAULT_PLIES_TO_SKIP_IF_NO_EVAL`.
+     * @param[in] eval_perspective Perspective of the evaluation comments in the PGN. Default = `DEFAULT_EVAL_PERSPECTIVE`.
      * 
      * @return bool
      * @retval true if at least one valid sample was extracted.
@@ -88,7 +127,8 @@ public:
      */
     static bool parse_game_string(std::string_view pgn_text, std::vector<TrainingSample>& out_samples,
                                   std::size_t min_elo = DEFAULT_MIN_ELO, bool require_eval = true,
-                                  std::size_t plies_to_skip = DEFAULT_PLIES_TO_SKIP_IF_NO_EVAL);
+                                  std::size_t plies_to_skip = DEFAULT_PLIES_TO_SKIP_IF_NO_EVAL,
+                                  EvalPerspective eval_perspective = DEFAULT_EVAL_PERSPECTIVE);
 
     /**
      * @brief parse_eval_comment

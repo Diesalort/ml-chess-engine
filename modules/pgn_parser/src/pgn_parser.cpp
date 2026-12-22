@@ -7,6 +7,7 @@
 #include "pgn_parser/pgn_parser.hpp"
 #include "pgn_parser/san_parser.hpp"
 #include "chess/board.hpp"
+#include "chess/piece.hpp"
 #include "nn/encoder.hpp"
 #include <cstdio>
 #include <filesystem>
@@ -302,10 +303,12 @@ public:
      * @param[in] min_elo Minimum elo that players of a game must have to consider it.
      * @param[in] require_eval If `true`, only the moves with a valid evaluation comment are stored.
      * @param[in] plies_to_skip Number of initial plies to skip if `require_eval` is `false` (otherwise it is ignored).
+     * @param[in] eval_perspective Perspective of the evaluation comments in the PGN.
      */
-    PgnChunkParser(std::string_view data, std::size_t min_elo, bool require_eval, std::size_t plies_to_skip)
+    PgnChunkParser(std::string_view data, std::size_t min_elo, bool require_eval, std::size_t plies_to_skip,
+                   EvalPerspective eval_perspective)
         : ptr_(data.data()), end_(data.data() + data.size()), min_elo_(min_elo), require_eval_(require_eval),
-          plies_to_skip_(plies_to_skip)
+          plies_to_skip_(plies_to_skip), eval_perspective_(eval_perspective)
     { }
 
     /**
@@ -378,6 +381,7 @@ private:
     const std::size_t min_elo_;
     const bool require_eval_;
     const std::size_t plies_to_skip_;
+    const EvalPerspective eval_perspective_;
 
     inline void skip_spaces() { ::skip_spaces(ptr_, end_); }
     inline void skip_comment() { ::skip_comment(ptr_, end_); }
@@ -641,6 +645,11 @@ private:
             Move move = SanParser::san_to_move(board, san_move);
             if (!move.is_valid()) return false;
 
+            if (eval_perspective_ == EvalPerspective::WHITE && stm_eval_cp != TrainingSample::NO_EVAL &&
+                !is_white(board.state().side_to_move())) {
+                stm_eval_cp = static_cast<int16_t>(-stm_eval_cp);
+            }
+
             const bool keep_sample =
                 require_eval_ ? (stm_eval_cp != TrainingSample::NO_EVAL) : (num_plies >= plies_to_skip_);
 
@@ -676,13 +685,14 @@ private:
  * @param[in] min_elo Minimum elo that players of a game must have to consider it. Default = `DEFAULT_MIN_ELO`.
  * @param[in] require_eval If `true`, only the moves with a valid evaluation comment are stored. Default = `true`.
  * @param[in] plies_to_skip Number of initial plies to skip if `require_eval` is `false` (otherwise it is ignored). Default = `DEFAULT_PLIES_TO_SKIP_IF_NO_EVAL`.
+ * @param[in] eval_perspective Perspective of the evaluation comments in the PGN. Default = `DEFAULT_EVAL_PERSPECTIVE`.
  * 
  * @return Number of shard files written (0 if `max_samples_per_shard` is 0, the file cannot be opened or is not found).
  */
 std::size_t PgnParser::parse_file_to_shards(const std::string& pgn_path, const std::string& output_dir,
                                             const std::string& data_src, const std::size_t max_samples_per_shard,
                                             const std::size_t min_elo, const bool require_eval,
-                                            const std::size_t plies_to_skip)
+                                            const std::size_t plies_to_skip, const EvalPerspective eval_perspective)
 {
 
     if (max_samples_per_shard == 0) return 0;
@@ -719,7 +729,8 @@ std::size_t PgnParser::parse_file_to_shards(const std::string& pgn_path, const s
             }
         }
 
-        PgnChunkParser parser(std::string_view(buffer.data(), valid_len), min_elo, require_eval, plies_to_skip);
+        PgnChunkParser parser(std::string_view(buffer.data(), valid_len), min_elo, require_eval, plies_to_skip,
+                              eval_perspective);
         samples.clear();
 
         parser.parse_all(samples);
@@ -755,16 +766,18 @@ std::size_t PgnParser::parse_file_to_shards(const std::string& pgn_path, const s
  * @param[in] min_elo Minimum elo that players of a game must have to consider it. Default = `DEFAULT_MIN_ELO`.
  * @param[in] require_eval If `true`, only the moves with a valid evaluation comment are stored. Default = `true`.
  * @param[in] plies_to_skip Number of initial plies to skip if `require_eval` is `false` (otherwise it is ignored). Default = `DEFAULT_PLIES_TO_SKIP_IF_NO_EVAL`.
+ * @param[in] eval_perspective Perspective of the evaluation comments in the PGN. Default = `DEFAULT_EVAL_PERSPECTIVE`.
  * 
  * @return bool
  * @retval true if at least one valid sample was extracted.
  * @retval false otherwise.
  */
 bool PgnParser::parse_game_string(std::string_view pgn_text, std::vector<TrainingSample>& out_samples,
-                                  const std::size_t min_elo, const bool require_eval, const std::size_t plies_to_skip)
+                                  const std::size_t min_elo, const bool require_eval, const std::size_t plies_to_skip,
+                                  const EvalPerspective eval_perspective)
 {
     out_samples.clear();
-    PgnChunkParser parser(pgn_text, min_elo, require_eval, plies_to_skip);
+    PgnChunkParser parser(pgn_text, min_elo, require_eval, plies_to_skip, eval_perspective);
     parser.parse_all(out_samples);
     return !out_samples.empty();
 }
